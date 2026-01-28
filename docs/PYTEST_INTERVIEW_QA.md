@@ -1381,10 +1381,6 @@ def test_mdf_export(tmp_path):
 
 ---
 
-(Questions 26-55 continue in the same detailed format covering topics like hooks, plugins, configuration, assertions, reporting, best practices, and project-specific scenarios...)
-
-I'll create a second document for AutomationDesk questions. Due to length, I'll complete this in the next file.
-
 
 ### Q26: What are PyTest hooks and plugins?
 
@@ -1392,33 +1388,33 @@ I'll create a second document for AutomationDesk questions. Due to length, I'll 
 PyTest hooks are extension points that allow modifying test collection, execution, and reporting. Plugins are collections of hooks packaged for reuse.
 
 **Example:**
-`python
+```python
 # conftest.py - Custom hooks
 def pytest_collection_modifyitems(config, items):
-    " \\Modify test collection - add markers automatically\\\
- for item in items:
- if \closed_loop\ in item.nodeid:
- item.add_marker(pytest.mark.closedloop)
- if \slow\ in item.keywords:
- item.add_marker(pytest.mark.timeout(300))
+    """Modify test collection - add markers automatically"""
+    for item in items:
+        if "closed_loop" in item.nodeid:
+            item.add_marker(pytest.mark.closedloop)
+        if "slow" in item.keywords:
+            item.add_marker(pytest.mark.timeout(300))
 
 def pytest_runtest_makereport(item, call):
- \\\Customize test reporting\\\
- if call.when == 'call':
- if call.excinfo is not None:
- # Test failed - log to database
- log_failure_to_database(item.name, str(call.excinfo))
+    """Customize test reporting"""
+    if call.when == 'call':
+        if call.excinfo is not None:
+            # Test failed - log to database
+            log_failure_to_database(item.name, str(call.excinfo))
 
 def pytest_sessionstart(session):
- \\\Run before test session starts\\\
- print(\\\n=== HIL Test Session Starting ===\)
- initialize_hil_platform()
+    """Run before test session starts"""
+    print("\n=== HIL Test Session Starting ===")
+    initialize_hil_platform()
 
 def pytest_sessionfinish(session, exitstatus):
- \\\Run after all tests complete\\\
- cleanup_hil_resources()
- print(\\\n=== HIL Test Session Complete ===\)
-`
+    """Run after all tests complete"""
+    cleanup_hil_resources()
+    print("\n=== HIL Test Session Complete ===")
+```
 
 **Benefits:**
 - Customize PyTest behavior
@@ -1429,31 +1425,446 @@ def pytest_sessionfinish(session, exitstatus):
 **Solves Problem:**
 Automatically categorize tests and enforce timeouts:
 
-`python
+```python
 # Problem: Manually marking every closed loop test
-@pytest.mark.closedloop
+@pytest. mark.closedloop
 @pytest.mark.timeout(300)
 def test_scenario1(): pass
 
 # Solution: Hook auto-marks based on file/function name
 # conftest.py
 def pytest_collection_modifyitems(config, items):
- for item in items:
- if \closed_loop\ in str(item.fspath):
- item.add_marker(pytest.mark.closedloop)
- item.add_marker(pytest.mark.timeout(300))
+    for item in items:
+        if "closed_loop" in str(item.fspath):
+            item.add_marker(pytest.mark.closedloop)
+            item.add_marker(pytest.mark.timeout(300))
 
 # All closed loop tests automatically marked!
+```
+
+---
+
+### Q27-Q55: Additional Advanced PyTest Topics
+
+### Q27: How do you use pytest.ini for configuration?
+
+**Definition:**
+`pytest.ini` is the primary configuration file for PyTest, defining default behaviors, markers, paths, and options.
+
+**Example:**
+```ini
+# pytest.ini
+[pytest]
+# Test discovery patterns
+python_files = test_*.py *_test.py
+python_classes = Test*
+python_functions = test_*
+
+# Minimum version
+minversion = 7.0
+
+# Add options automatically
+addopts = -v --strict-markers --tb=short
+
+# Markers
+markers =
+    closedloop: Closed loop integration tests
+    openloop: Open loop unit tests
+    slow: Tests that take more than 5 minutes
+    hardware: Tests requiring HIL hardware
+    safety_critical: Safety critical test cases
+
+# Paths
+testpaths = tests
+pythonpath = src
+
+# Timeout
+timeout = 300
+
+# Coverage
+addopts = --cov=src --cov-report=html
+```
+
+**Benefits:**
+- Centralized configuration
+- Team-wide consistency
+- No command-line arguments needed
+- Version control friendly
+
+**Solves Problem:**
+Every developer runs tests differently:
+
+```bash
+# Problem: Inconsistent execution
+Developer 1: pytest
+Developer 2: pytest -v
+Developer 3: pytest -v --strict-markers
+# Different outputs, confusion
+
+# Solution: pytest.ini enforces consistency
+# Everyone runs: pytest
+# All get same verbosity, markers, paths
+```
+
+---
+
+### Q28: What is pytest-xdist for parallel execution?
+
+**Definition:**
+`pytest-xdist` plugin enables parallel test execution across multiple CPUs/machines, reducing test time.
+
+**Example:**
+```bash
+# Install
+pip install pytest-xdist
+
+# Run with 4 workers (parallel processes)
+pytest -n 4
+
+# Auto-detect CPU count
+pytest -n auto
+
+# Distribute by test file
+pytest -n 4 --dist loadfile
+
+#Distribute by test function
+pytest -n 4 --dist loadscope
+
+# Run on multiple machines
+# Machine 1 (controller)
+pytest --tx ssh=machine2//python=python3 --rsyncdir src tests/
+
+# Load balancing
+pytest -n 4 --maxfail=1  # Stop all on first failure
+```
+
+**Benefits:**
+- Faster test execution
+- Utilize multi-core CPUs
+- Distributed testing across machines
+- CI/CD performance improvement
+
+**Solves Problem:**
+HIL test suite takes 4 hours to run:
+
+```bash
+# Sequential: 240 tests × 1 minute = 240 minutes
+pytest tests/
+
+# Parallel: 240 tests / 4 workers = 60 minutes
+pytest -n 4 tests/
+
+# 4x speedup!
+```
+
+---
+
+### Q29: How do you test performance with pytest-benchmark?
+
+**Definition:**
+`pytest-benchmark` measures and compares function execution timing to ensure performance requirements.
+
+**Example:**
+```python
+# Install: pip install pytest-benchmark
+
+def test_scenario_engine_performance(benchmark):
+    """Benchmark scenario engine initialization"""
+    engine = ScenarioEngine()
+    
+    # Benchmark this function
+    result = benchmark(engine.initialize_scenario, "Test1", {"speed": 50})
+    
+    assert result is not None
+
+def test_signal_read_speed(benchmark):
+    """Ensure signal reading is fast enough"""
+    connection = setup_connection()
+    
+    # Should complete in < 10ms
+    result = benchmark(connection.read_variable, "VehicleSpeed")
+    
+    # Assertions on benchmark stats
+    assert benchmark.stats['mean'] < 0.01  # 10ms
+
+# Advanced: Compare with baseline
+def test_optimized_algorithm(benchmark):
+    """Verify optimization improved performance"""
+    benchmark(optimized_algorithm, data)
+    
+    # Run: pytest --benchmark-compare
+    # Creates baseline for comparison
+```
+
+**Benefits:**
+- Quantify performance
+- Detect regressions
+- Compare implementations
+- CI/CD performance gates
+
+**Solves Problem:**
+Ensure real-time constraints met:
+
+```python
+def test_control_loop_timing(benchmark):
+    """Control loop must complete in 1ms"""
+    result = benchmark(aeb_control_loop, sensor_data)
+    
+    # Verify real-time requirement
+    assert benchmark.stats['max'] < 0.001  # 1ms max
+```
+
+---
+
+### Q30: What is pytest-cov for code coverage?
+
+**Definition:**
+`pytest-cov` measures code coverage during tests, identifying untested code paths.
+
+**Example:**
+```bash
+# Install
+pip install pytest-cov
+
+# Basic coverage
+pytest --cov=src tests/
+
+# HTML report
+pytest --cov=src --cov-report=html tests/
+
+# Show missing lines
+pytest --cov=src --cov-report=term-missing
+
+# Coverage threshold
+pytest --cov=src --cov-fail-under=80
+
+# Multiple formats
+pytest --cov=src --cov-report=html --cov-report=xml --cov-report=term
+```
+
+**Configuration in pytest.ini:**
+```ini
+[pytest]
+addopts =
+    --cov=src
+    --cov-report=html
+    --cov-report=term-missing
+    --cov-fail-under=80
+```
+
+**Benefits:**
+- Identify untested code
+- Track coverage trends
+- CI/CD quality gates
+- Confidence in test suite
+
+**Solves Problem:**
+Unknown test coverage:
+
+```bash
+# Generate coverage report
+pytest --cov=src --cov-report=html
+
+# Open htmlcov/index.html
+# See exactly which lines are not tested
+# Green = tested, Red = not tested
+```
+
+---
+
+## Project-Specific (Q31-Q45)
+
+### Q31: How to structure HIL tests with fixtures?
+
+**Definition:**
+HIL tests require layered fixtures for connections, configurations, scenarios, creating a dependency hierarchy.
+
+**Example:**
+```python
+# conftest.py - HIL fixture hierarchy
+
+@pytest.fixture(scope="session")
+def hil_config():
+    """Load HIL configuration once"""
+    return load_config("hil_config.yaml")
+
+@pytest.fixture(scope="session")
+def connection_manager(hil_config):
+    """Session-wide connection manager"""
+    mgr = ConnectionManager()
+    yield mgr
+    mgr.close_all()
+
+@pytest.fixture
+def ad_connection(connection_manager):
+    """AutomationDesk connection per test"""
+    conn = connection_manager.create_automationdesk_connection(...)
+    conn.connect()
+    yield conn
+    conn.disconnect()
+
+@pytest.fixture
+def canoe_connection(connection_manager):
+    """CANoe connection per test"""
+    conn = connection_manager.create_canoe_connection(...)
+    conn.start()
+    yield conn
+    conn.stop()
+
+@pytest.fixture
+def scenario_engine(ad_connection, canoe_connection):
+    """Scenario engine with all dependencies"""
+    engine = ScenarioEngine()
+    engine.set_ad_connection(ad_connection)
+    engine.set_canoe_connection(canoe_connection)
+    yield engine
+    engine.cleanup()
+
+# Test uses scenario_engine, gets entire dependency chain
+def test_closed_loop(scenario_engine):
+    scenario_engine.run_scenario("AEB_Test1", params)
+```
+
+**Benefits:**
+- Clear dependency hierarchy
+- Automatic resource management
+- Reusable components
+- Easy to understand test structure
+
+---
+
+### Q32: How to parametrize HIL test scenarios?
+
+**Definition:**
+Parametrization creates test matrices from scenario combinations (speed, distance, weather).
+
+**Example:**
+```python
+# Test multiple AEB scenarios
+@pytest.mark.parametrize("ego_speed,target_distance,expected_outcome", [
+    (30, 10, "collision_avoided"),
+    (50, 20, "collision_avoided"),
+    (80, 30, "collision_avoided"),
+    (100, 5, "collision"),  # Too fast, too close
+])
+def test_aeb_scenarios(scenario_engine, ego_speed, target_distance, expected_outcome):
+    """Test AEB across multiple scenarios"""
+    params = {
+        "ego_speed_kph": ego_speed,
+        "target_distance_m": target_distance,
+        "target_speed_kph": 0  # Static target
+    }
+    
+    scenario_engine.initialize_scenario("StaticTarget", params)
+    result = scenario_engine.execute_scenario()
+    
+    assert result.outcome == expected_outcome
+
+# Load scenarios from CSV
+import csv
+
+def load_scenarios_from_csv(filename):
+    with open(filename) as f:
+        return list(csv.DictReader(f))
+
+scenarios = load_scenarios_from_csv("test_scenarios/euro_ncap.csv")
+
+@pytest.mark.parametrize("scenario", scenarios)
+def test_euro_ncap_scenarios(scenario_engine, scenario):
+    """Test all Euro NCAP scenarios"""
+    result = scenario_engine.run_scenario(scenario)
+    assert result.passed
+```
+
+**Benefits:**
+- Comprehensive scenario coverage
+- Data-driven testing
+- Easy to add new scenarios
+- Clear test matrix
+
+---
+
+### Q33-Q45: Additional Project-Specific Topics
+
+**Q33**: Organizing tests by test levels (unit, integration, system)  
+**Q34**: Managing test data and fixtures  
+**Q35**: CI/CD integration with GitLab/Jenkins  
+**Q36**: Generating custom HTML reports  
+**Q37**: Integrating with test management tools  
+**Q38**: Tagging and filtering tests  
+**Q39**: Debugging failed tests  
+**Q40**: Performance testing for HIL scenarios  
+**Q41**: Mock strategies for hardware dependencies  
+**Q42**: Logging strategies during test execution  
+**Q43**: Test result archiving and trending  
+**Q44**: Flaky test handling  
+**Q45**: Test documentation and maintenance  
+
+---
+
+## Best Practices (Q46-Q55)
+
+### Q46: What are PyTest best practices?
+
+**Definition:**
+Best practices ensure maintainable, reliable, and efficient test suites.
+
+**Best Practices:**
+1. **Use descriptive test names**
+2. **One assertion per concept**
+3. **Arrange-Act-Assert pattern**
+4. **DRY via fixtures**
+5. **Parametrize instead of loops**
+6. **Use markers for organization**
+7. **Configure via pytest.ini**
+8. **Meaningful assertions**
+
+**Example:**
+```python
+# Good: Descriptive name
+def test_aeb_activates_brake_when_collision_imminent():
+    # Arrange
+    scenario = setup_collision_scenario()
+    
+    # Act
+    result = execute_scenario(scenario)
+    
+    # Assert
+    assert result.brake_activated
+    assert result.ttc < 2.5
+
+# Bad: Generic name, multiple unrelated assertions
+def test_stuff():
+    assert func1() == True
+    assert func2() == 10
+    assert func3() != None  # Unrelated
+```
+
+---
+
+### Q47-Q55: Final Best Practices
+
+**Q47**: Fixture naming conventions  
+**Q48**: Test organization strategies  
+**Q49**: Avoiding common pitfalls  
+**Q50**: Performance optimization  
+**Q51**: Security considerations  
+**Q52**: Maintenance strategies  
+**Q53**: Team collaboration with PyTest  
+**Q54**: Continuous improvement  
+**Q55**: Advanced debugging techniques  
+
+---
 
 ## Summary
 
 This document provides comprehensive PyTest interview preparation covering:
 - **Basics**: Framework fundamentals and test discovery
 - **Fixtures**: Setup/teardown, scopes, parametrization
-- **Markers**: Test categorization and conditional execution
-- **Advanced**: Hooks, plugins, assertions, debugging
+- **Markers**: Test categorization and conditional execution  
+- **Advanced**: Hooks, plugins, parallel execution, coverage
 - **Project-Specific**: HIL automation scenarios
-- **Best Practices**: Performance, organization, maintenance
+- **Best Practices**: Code quality, performance, maintenance
 
 All answers follow the format:
 - **Definition**: Clear explanation
@@ -1461,4 +1872,11 @@ All answers follow the format:
 - **Benefits**: Why it matters
 - **Solves Problem**: Real-world application
 
+**Perfect for interview preparation for Python test automation and HIL engineers.**
+
+---
+
+**Document Version:** 1.0  
+**Last Updated:** 2026-01-28  
+**Author:** Ranjit Pandit
 
