@@ -1,0 +1,174 @@
+# HIL System Configuration
+hil_system:
+  platform: "SCALEXIO"
+  host: "192.168.1.100"
+  port: 2036
+  timeout: 30
+  
+  # Real-time processor configuration
+  processor:
+    type: "RP5"
+    sampling_time: 0.001  # 1ms
+    
+  # I/O Configuration
+  io_boards:
+    can:
+      - board: "DS6001"
+        channels: [1, 2]
+        baudrate: 500000
+    digital:
+      - board: "DS2655"
+        input_channels: 16
+        output_channels: 16
+
+# AutomationDesk Configuration
+automationdesk:
+  version: "4.8"
+  workspace: "C:/dSPACE/Workspaces/AEB_Tests"
+  experiment_path: "./automation_desk/experiments"
+  python_api_path: "C:/Program Files/dSPACE/AutomationDesk 4.8/Python"
+  
+  # Experiment settings
+  experiment:
+    auto_load: true
+    auto_start_platform: true
+    auto_stop_platform: true
+    capture_trigger: "StartOfTest"
+    
+  # Data acquisition
+  data_acquisition:
+    format: "MDF4"
+    decimation: 1
+    buffer_size: 1000000
+    
+# Test Configuration
+test_config:
+  # Test execution settings
+  execution:
+    parallel: false
+    retry_count: 3
+    timeout: 300  # seconds
+    
+  # Logging
+  logging:
+    level: "INFO"
+    console_output: true
+    file_output: true
+    log_directory: "./results/logs"
+    
+  # Reporting
+  reporting:
+    format: ["HTML", "PDF", "EXCEL"]
+    include_plots: true
+    plot_format: "PNG"
+    report_directory: "./results/reports"
+
+# AEB Test Parameters
+aeb_parameters:
+  # Vehicle parameters
+  vehicle:
+    mass: 1500  # kg
+    initial_speed_range: [30, 80]  # km/h
+    max_deceleration: 10  # m/s²
+    
+  # Target parameters
+  target:
+    width: 1.8  # meters
+    height: 1.5  # meters
+    reflectivity: 0.8
+    
+  # Test scenarios
+  scenarios:
+    static_target:
+      initial_distance_range: [5, 50]  # meters
+      vehicle_speeds: [30, 50, 80]  # km/h
+      
+    moving_target:
+      target_speed_range: [0, 30]  # km/h
+      relative_speed_range: [10, 50]  # km/h
+      initial_distance: 40  # meters
+      
+    cut_in:
+      lateral_distance: 3.5  # meters
+      cut_in_speed: 15  # m/s
+      ttc_at_cut_in: [2.0, 3.0, 4.0]  # seconds
+      
+    pedestrian:
+      crossing_angle: [90, 45]  # degrees
+      pedestrian_speed: 1.4  # m/s (5 km/h)
+      crossing_distance: 10  # meters
+
+  # AEB performance criteria
+  performance_criteria:
+    target_detection_range_min: 5  # meters
+    target_detection_range_max: 100  # meters
+    ttc_warning_threshold: 2.7  # seconds
+    ttc_brake_threshold: 2.0  # seconds
+    brake_activation_time_max: 0.3  # seconds
+    brake_pressure_ramp_time: 0.5  # seconds
+    max_brake_pressure: 120  # bar
+    collision_avoidance_success_rate: 95  # percent
+    
+# Signal Mapping
+signals:
+  # Input signals to AEB ECU
+  inputs:
+    radar_target_distance: "Model Root/Sensors/Radar/TargetDistance"
+    radar_target_velocity: "Model Root/Sensors/Radar/TargetVelocity"
+    camera_object_detected: "Model Root/Sensors/Camera/ObjectDetected"
+    vehicle_speed: "Model Root/Vehicle/Speed"
+    brake_pedal_position: "Model Root/Driver/BrakePedalPosition"
+    steering_angle: "Model Root/Driver/SteeringAngle"
+    
+  # Output signals from AEB ECU
+  outputs:
+    aeb_warning_active: "Model Root/AEB_ECU/WarningActive"
+    aeb_brake_request: "Model Root/AEB_ECU/BrakeRequest"
+    aeb_brake_pressure: "Model Root/AEB_ECU/BrakePressure"
+    aeb_system_status: "Model Root/AEB_ECU/SystemStatus"
+    ttc_calculated: "Model Root/AEB_ECU/TTC"
+    collision_risk_level: "Model Root/AEB_ECU/CollisionRisk"
+    
+  # CAN signals
+  can:
+    # CAN Input
+    can_vehicle_speed:
+      message_id: 0x100
+      signal_name: "VehicleSpeed"
+      channel: 1
+      
+    # CAN Output
+    can_aeb_status:
+      message_id: 0x200
+      signal_name: "AEB_Status"
+      channel: 1
+
+# Pass/Fail Criteria
+pass_fail_criteria:
+  # Detection criteria
+  target_detected:
+    condition: "radar_target_distance != -1"
+    description: "Target must be detected by radar"
+    
+  # Warning criteria
+  warning_activation:
+    condition: "aeb_warning_active == 1 when ttc < 2.7"
+    tolerance: 0.1
+    description: "Warning must activate when TTC < 2.7s"
+    
+  # Brake activation criteria
+  brake_activation:
+    condition: "aeb_brake_request == 1 when ttc < 2.0"
+    tolerance: 0.1
+    description: "Brake must activate when TTC < 2.0s"
+    
+  # Collision avoidance
+  collision_avoided:
+    condition: "final_distance > 0.5"
+    description: "Vehicle must stop before collision (min 0.5m distance)"
+    
+  # Timing criteria
+  brake_response_time:
+    max_value: 0.3
+    unit: "seconds"
+    description: "Brake activation must occur within 300ms"

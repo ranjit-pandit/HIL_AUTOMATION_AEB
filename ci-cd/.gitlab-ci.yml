@@ -1,0 +1,266 @@
+# GitLab CI/CD Configuration for HIL Automation
+
+# Docker image with Python
+image: python:3.9
+
+# Define pipeline stages
+stages:
+  - build
+  - deploy
+  - test
+  - report
+
+# Global variables
+variables:
+  PYTHON_VERSION: "3.9"
+  HIL_PLATFORM_IP: "192.168.1.100"
+  WORKSPACE_PATH: "/hil/workspace"
+  RESULTS_PATH: "./results"
+
+# Cache Python dependencies
+cache:
+  paths:
+    - .venv/
+
+# Before script - run for all jobs
+before_script:
+  - python --version
+  - pip install virtualenv
+  - virtualenv .venv
+  - source .venv/bin/activate
+  - pip install -r requirements.txt
+
+# ============================================================================
+# BUILD STAGE
+# ============================================================================
+
+build_models:
+  stage: build
+  script:
+    - echo "Building Simulink models..."
+    - echo "Generating real-time code..."
+    # In production:
+    # - matlab -batch "build_aeb_model"
+    # - Check for build errors
+    - echo "Build completed successfully"
+  artifacts:
+    paths:
+      - build/
+    expire_in: 1 week
+  only:
+    - main
+    - develop
+  tags:
+    - matlab-builder
+
+# ============================================================================
+# DEPLOY STAGE
+# ============================================================================
+
+deploy_to_hil:
+  stage: deploy
+  script:
+    - echo "Connecting to HIL platform: $HIL_PLATFORM_IP"
+    - echo "Deploying real-time application..."
+    # In production:
+    # - python scripts/deploy_to_hil.py --platform $HIL_PLATFORM_IP --app build/aeb_app.sdf
+    # - Verify deployment
+    - echo "Deployment successful"
+  dependencies:
+    - build_models
+  only:
+    - main
+    - develop
+  tags:
+    - hil-deployer
+
+health_check:
+  stage: deploy
+  script:
+    - echo "Running HIL platform health check..."
+    - python scripts/health_check.py --platform $HIL_PLATFORM_IP
+    - echo "Platform is ready"
+  dependencies:
+    - deploy_to_hil
+  only:
+    - main
+    - develop
+  tags:
+    - hil-runner
+
+# ============================================================================
+# TEST STAGE
+# ============================================================================
+
+# Run smoke tests (quick validation)
+test_smoke:
+  stage: test
+  script:
+    - echo "Running smoke tests..."
+    - pytest tests/simple_aeb_test.py -v --tb=short
+    - echo "Smoke tests passed"
+  artifacts:
+    when: always
+    paths:
+      - results/
+    reports:
+      junit: results/junit.xml
+  dependencies:
+    - health_check
+  only:
+    - main
+    - develop
+    - merge_requests
+  tags:
+    - hil-runner
+
+# Run full regression tests (comprehensive)
+test_regression:
+  stage: test
+  script:
+    - echo "Running regression tests..."
+    - pytest tests/ -v --html=results/report.html --self-contained-html --junitxml=results/junit.xml
+    - echo "Regression tests completed"
+  artifacts:
+    when: always
+    paths:
+      - results/
+    reports:
+      junit: results/junit.xml
+  dependencies:
+    - health_check
+  only:
+    - main
+    - develop
+  tags:
+    - hil-runner
+  allow_failure: false
+
+# Parallel test execution (multiple tests in parallel)
+.test_parallel_template: &test_parallel
+  stage: test
+  script:
+    - echo "Running parallel test: $TEST_NAME"
+    - pytest $TEST_FILE -v
+  artifacts:
+    when: always
+    paths:
+      - results/
+  dependencies:
+    - health_check
+  only:
+    - main
+  tags:
+    - hil-runner
+
+test_scenario_1:
+  <<: *test_parallel
+  variables:
+    TEST_NAME: "AEB_StaticTarget_50kph"
+    TEST_FILE: "tests/simple_aeb_test.py"
+
+test_scenario_2:
+  <<: *test_parallel
+  variables:
+    TEST_NAME: "AEB_StaticTarget_80kph"
+    TEST_FILE: "tests/test_aeb_80kph.py"
+
+# ============================================================================
+# REPORT STAGE
+# ============================================================================
+
+generate_report:
+  stage: report
+  script:
+    - echo "Generating test reports..."
+    - python scripts/generate_html_report.py
+    - python scripts/archive_results.py
+  artifacts:
+    when: always
+    paths:
+      - results/reports/
+      - results/measurements/
+    expire_in: 30 days
+  dependencies:
+    - test_smoke
+    - test_regression
+  only:
+    - main
+    - develop
+  tags:
+    - reporter
+
+# Upload results to test management system
+upload_results:
+  stage: report
+  script:
+    - echo "Uploading results to test database..."
+    # In production:
+    # - python scripts/upload_to_testmgmt.py --results results/junit.xml
+  dependencies:
+    - generate_report
+  only:
+    - main
+  tags:
+    - reporter
+
+# ============================================================================
+# NOTIFICATION
+# ============================================================================
+
+notify_success:
+  stage: report
+  script:
+    - echo "All tests passed! Sending notification..."
+    # In production:
+    # - python scripts/send_notification.py --status PASS --channel slack
+  only:
+    - main
+  when: on_success
+  tags:
+    - reporter
+
+notify_failure:
+  stage: report
+  script:
+    - echo "Tests failed! Sending notification..."
+    # In production:
+    # - python scripts/send_notification.py --status FAIL --channel slack
+  only:
+    - main
+  when: on_failure
+  tags:
+    - reporter
+
+# ============================================================================
+# NIGHTLY JOBS (Extended testing)
+# ============================================================================
+
+nightly_full_suite:
+  stage: test
+  script:
+    - echo "Running nightly full test suite..."
+    - pytest tests/ -v --html=results/nightly_report.html
+  artifacts:
+    when: always
+    paths:
+      - results/
+  only:
+    - schedules  # Triggered by GitLab schedules
+  tags:
+    - hil-runner
+
+# ============================================================================
+# MANUAL JOBS (On-demand)
+# ============================================================================
+
+manual_test:
+  stage: test
+  script:
+    - echo "Running manual test..."
+    - pytest tests/$TEST_FILE -v
+  when: manual  # Only run when manually triggered
+  variables:
+    TEST_FILE: "simple_aeb_test.py"
+  tags:
+    - hil-runner
