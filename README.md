@@ -339,9 +339,8 @@ HIL_AUTOMATION_AEB/
 └── requirements.txt              # Python dependencies
 ```
 
-## License
-
-Internal use only - Interview preparation project
+## Open Source
+Interview preparation project
 
 ## Author
 
